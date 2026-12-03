@@ -58,12 +58,12 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;34.0.0"
+          sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
 
       - name: Cài Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.13'
 
       - name: Build APK release
         working-directory: ${{ env.PROJECT_DIR }}
@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          APK="dist/IPTV-Player-1.0.${{ github.run_number }}.apk"
+          APK="dist/IPTV-Player-1.1.${{ github.run_number }}.apk"
           cp "$SRC" "$APK"
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
           ls -lh dist
@@ -96,7 +96,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: IPTV Player build ${{ github.run_number }}
+          name: IPTV Player 1.1 build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           body: |
             APK đã ký, cài trực tiếp trên điện thoại Android 8.0 trở lên.
