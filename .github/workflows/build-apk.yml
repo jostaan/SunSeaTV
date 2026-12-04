@@ -1,13 +1,11 @@
 name: Build APK
 
-# Cách dùng: đặt 2 tệp (data.zip và .github/workflows/build-apk.yml) vào repo GitHub, push lên nhánh main.
-# Workflow tự giải nén data.zip, build bản release đã ký, rồi đưa APK vào Artifacts và mục Releases.
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
     paths:
-      - 'data.zip'
-      - '.github/workflows/build-apk.yml'
+      - data.zip
+      - .github/workflows/build-apk.yml
   workflow_dispatch:
 
 permissions:
@@ -21,84 +19,84 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-
     steps:
-      - name: Lấy mã nguồn repo
-        uses: actions/checkout@v6
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Giải nén data.zip
-        shell: bash
+      - name: Giải nén mã nguồn từ data.zip
         run: |
-          set -euo pipefail
-          if [ ! -f data.zip ]; then
-            echo "::error::Không tìm thấy data.zip ở thư mục gốc của repo"
-            exit 1
-          fi
-          rm -rf _src && mkdir _src
-          unzip -q data.zip -d _src
-          SETTINGS="$(find _src -maxdepth 3 -name 'settings.gradle.kts' -not -path '*/__MACOSX/*' | head -n 1)"
-          if [ -z "$SETTINGS" ]; then
-            echo "::error::data.zip không chứa settings.gradle.kts (cần giải nén ra đúng thư mục dự án)"
-            exit 1
-          fi
+          set -e
+          rm -rf src_app && mkdir src_app
+          unzip -q data.zip -d src_app
+          SETTINGS=$(find src_app -maxdepth 3 -name settings.gradle.kts | head -n1)
+          if [ -z "$SETTINGS" ]; then echo "Không tìm thấy settings.gradle.kts trong data.zip"; exit 1; fi
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
-          echo "Thư mục dự án: $(dirname "$SETTINGS")"
+
+      - name: Khóa ký riêng (nếu đã cấu hình Secrets)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
+            {
+              echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release-keystore.p12"
+              echo "RELEASE_STORE_PASSWORD=$KS_PASS"
+              echo "RELEASE_KEY_ALIAS=$KS_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=${KS_KEYPASS:-$KS_PASS}"
+            } >> "$GITHUB_ENV"
+            echo "Dùng khóa ký riêng từ Secrets."
+          else
+            echo "Không có Secrets: dùng khóa ký đi kèm data.zip (chỉ phù hợp cài cá nhân)."
+          fi
 
       - name: Cài JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Cài Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
       - name: Cài platform và build-tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Cài Gradle
+      - name: Cài Gradle (có cache)
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: 8.10.2
 
-      - name: Build APK release
+      - name: Build APK (release, đã ký, R8)
         working-directory: ${{ env.PROJECT_DIR }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Đổi tên APK
-        shell: bash
+      - name: Gom APK
         run: |
-          set -euo pipefail
-          SRC="${PROJECT_DIR}/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$SRC" ]; then
-            echo "::error::Không thấy APK tại $SRC"
-            find "${PROJECT_DIR}/app/build/outputs" -name '*.apk' || true
-            exit 1
-          fi
+          set -e
+          APK=$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n1)
+          if [ -z "$APK" ]; then echo "Không tìm thấy APK"; exit 1; fi
           mkdir -p dist
-          APK="dist/IPTV-Player-1.1.${{ github.run_number }}.apk"
-          cp "$SRC" "$APK"
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          cp "$APK" dist/IPTV-Player.apk
           ls -lh dist
 
-      - name: Tải APK lên Artifacts
+      - name: Lưu APK vào Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: IPTV-Player-apk
-          path: ${{ env.APK_PATH }}
+          path: dist/IPTV-Player.apk
           if-no-files-found: error
 
-      - name: Tạo bản phát hành (Releases)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: IPTV Player 1.1 build ${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          body: |
-            APK đã ký, cài trực tiếp trên điện thoại Android 8.0 trở lên.
-            Các bản build sau dùng cùng khóa ký nên cài đè lên bản cũ được.
-          files: ${{ env.APK_PATH }}
+      - name: Đăng APK lên Releases (link tải trực tiếp)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest dist/IPTV-Player.apk \
+            --target "$GITHUB_SHA" \
+            --title "IPTV Player #${{ github.run_number }}" \
+            --notes "Bản dựng tự động từ commit $GITHUB_SHA" \
+            --prerelease
