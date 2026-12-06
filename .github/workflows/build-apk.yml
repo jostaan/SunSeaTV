@@ -32,6 +32,13 @@ jobs:
           if [ -z "$SETTINGS" ]; then echo "Không tìm thấy settings.gradle.kts trong data.zip"; exit 1; fi
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
+      - name: Đọc phiên bản Gradle từ data.zip
+        run: |
+          GV=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" 2>/dev/null | head -n1)
+          GV=${GV:-8.13}
+          echo "GRADLE_VERSION=$GV" >> "$GITHUB_ENV"
+          echo "Dùng Gradle $GV (khai báo trong data.zip)"
+
       - name: Khóa ký riêng (nếu đã cấu hình Secrets)
         env:
           KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -62,12 +69,12 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Cài platform và build-tools
-        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
 
       - name: Cài Gradle (có cache)
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.10.2
+          gradle-version: ${{ env.GRADLE_VERSION }}
 
       - name: Build APK (release, đã ký, R8)
         working-directory: ${{ env.PROJECT_DIR }}
